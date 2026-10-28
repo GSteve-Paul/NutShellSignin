@@ -46,6 +46,7 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
       context,
       course,
       store: widget.controller.locationStore,
+      userId: widget.controller.session!.id,
     );
     if (!mounted || location == null) return;
     await widget.controller.signIn(course, location);

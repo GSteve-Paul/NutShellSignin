@@ -19,14 +19,21 @@ const testSession = UserSession(
 );
 const testLocation = SignLocation(longitude: 110.25, latitude: 30.5);
 
-Course testCourse({String signStatus = '0'}) => Course(
-  timeTableId: 'test-timetable-uuid',
-  courseName: '测试课程',
-  teacherName: '测试教师',
-  classroomName: '测试教室',
+Course testCourse({
+  String signStatus = '0',
+  String timeTableId = 'test-timetable-uuid',
+  String courseName = '测试课程',
+  String teacherName = '测试教师',
+  String classroomName = '测试教室',
+  DateTime? beginTime,
+}) => Course(
+  timeTableId: timeTableId,
+  courseName: courseName,
+  teacherName: teacherName,
+  classroomName: classroomName,
   signStatus: signStatus,
-  classBeginTime: testNow,
-  classEndTime: testNow.add(const Duration(hours: 2)),
+  classBeginTime: beginTime ?? testNow,
+  classEndTime: (beginTime ?? testNow).add(const Duration(hours: 2)),
 );
 
 class FakeStore implements CredentialStore {
@@ -99,6 +106,10 @@ class FakeLocationStore implements LocationStore {
   bool failRead = false;
   bool failWrite = false;
   int writes = 0;
+  final Map<Object, String> _courseLocations = {};
+  bool failSelectionRead = false;
+  bool failSelectionWrite = false;
+  Completer<void>? selectionWriteGate;
   @override
   Future<List<SavedLocation>> read() async {
     if (failRead) throw StateError('Locked');
@@ -110,5 +121,35 @@ class FakeLocationStore implements LocationStore {
     if (failWrite) throw StateError('Locked');
     saved = List.of(locations);
     writes++;
+  }
+
+  Object _courseKey(String userId, Course course) => (
+    userId,
+    course.courseName.trim(),
+    course.courseName.trim().isEmpty
+        ? course.timeTableId
+        : course.teacherName.trim(),
+  );
+
+  @override
+  Future<String?> readCourseLocation(String userId, Course course) async {
+    if (failSelectionRead) throw StateError('Locked');
+    return _courseLocations[_courseKey(userId, course)];
+  }
+
+  @override
+  Future<void> writeCourseLocation(
+    String userId,
+    Course course,
+    String? locationName,
+  ) async {
+    if (selectionWriteGate != null) await selectionWriteGate!.future;
+    if (failSelectionWrite) throw StateError('Locked');
+    final key = _courseKey(userId, course);
+    if (locationName == null) {
+      _courseLocations.remove(key);
+    } else {
+      _courseLocations[key] = locationName;
+    }
   }
 }

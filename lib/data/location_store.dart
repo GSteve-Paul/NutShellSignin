@@ -8,6 +8,12 @@ import '../domain/saved_location.dart';
 abstract interface class LocationStore {
   Future<List<SavedLocation>> read();
   Future<void> write(List<SavedLocation> locations);
+  Future<String?> readCourseLocation(String userId, Course course);
+  Future<void> writeCourseLocation(
+    String userId,
+    Course course,
+    String? locationName,
+  );
 }
 
 /// Uses a separate key so deleting login credentials preserves saved locations.
@@ -127,4 +133,27 @@ class SecureLocationStore implements LocationStore {
       'locations': locations.map((item) => item.toJson()).toList(),
     }),
   );
+
+  // A timetable UUID identifies one lesson, so use course + teacher across dates.
+  String _courseKey(String userId, Course course) {
+    final name = course.courseName.trim();
+    final identity = name.isEmpty
+        ? [userId, 'lesson', course.timeTableId]
+        : [userId, 'course', name, course.teacherName.trim()];
+    final encoded = base64Url.encode(utf8.encode(jsonEncode(identity)));
+    return 'cn.nutshell.signin.course-location.v1.$encoded';
+  }
+
+  @override
+  Future<String?> readCourseLocation(String userId, Course course) =>
+      _storage.read(key: _courseKey(userId, course));
+
+  @override
+  Future<void> writeCourseLocation(
+    String userId,
+    Course course,
+    String? locationName,
+  ) => locationName == null
+      ? _storage.delete(key: _courseKey(userId, course))
+      : _storage.write(key: _courseKey(userId, course), value: locationName);
 }

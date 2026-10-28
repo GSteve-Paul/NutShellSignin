@@ -12,25 +12,75 @@ class LocationsController extends ChangeNotifier {
   bool _loaded = false;
   bool _disposed = false;
   String? _error;
+  String? _rememberedName;
+  String? _selectionError;
+  bool _remembering = false;
 
   List<SavedLocation> get locations => _locations;
   bool get busy => _busy;
   bool get loaded => _loaded;
   String? get error => _error;
+  String? get rememberedName => _rememberedName;
+  String? get selectionError => _selectionError;
+  bool get remembering => _remembering;
 
-  Future<void> load() async {
+  Future<void> load() => _load();
+
+  Future<void> loadForCourse(String userId, Course course) =>
+      _load(userId: userId, course: course);
+
+  Future<void> _load({String? userId, Course? course}) async {
     if (_busy) return;
     _busy = true;
     _error = null;
+    _rememberedName = null;
+    _selectionError = null;
     _emit();
     try {
       _locations = List.unmodifiable(await _store.read());
       _loaded = true;
+      if (userId != null && course != null) {
+        try {
+          final name = await _store.readCourseLocation(userId, course);
+          if (_locations.any((item) => item.name == name)) {
+            _rememberedName = name;
+          }
+        } catch (_) {
+          _selectionError = '无法读取这门课程上次选择的地点，请重新选择或手动填写。';
+        }
+      }
     } catch (_) {
       _loaded = false;
       _error = '无法读取已保存地点，请解锁系统安全存储后重试。仍可手动输入坐标签到。';
     } finally {
       _busy = false;
+      _emit();
+    }
+  }
+
+  Future<bool> rememberForCourse(
+    String userId,
+    Course course,
+    String? name,
+  ) async {
+    if (_busy || !_loaded) return false;
+    if (name != null && !_locations.any((item) => item.name == name)) {
+      return false;
+    }
+    _busy = true;
+    _remembering = true;
+    _selectionError = null;
+    _emit();
+    try {
+      await _store.writeCourseLocation(userId, course, name);
+      _rememberedName = name;
+      return true;
+    } catch (_) {
+      _selectionError = '本次地点选择未能记住，仍可签到，下次请重新选择。';
+      return false;
+    } finally {
+      _busy = false;
+      _remembering = false;
       _emit();
     }
   }

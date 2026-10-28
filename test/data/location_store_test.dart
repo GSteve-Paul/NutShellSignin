@@ -14,6 +14,107 @@ void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   test(
+    'course selection survives recreation and follows later lessons',
+    () async {
+      final store = SecureLocationStore();
+      await store.writeCourseLocation(testSession.id, testCourse(), '教一楼');
+      await SecureCredentialStore().clear();
+      final laterLesson = testCourse(
+        timeTableId: 'next-lesson',
+        courseName: ' 测试课程 ',
+        teacherName: ' 测试教师 ',
+        classroomName: '另一个教室',
+        beginTime: testNow.add(const Duration(days: 7)),
+      );
+      expect(
+        await SecureLocationStore().readCourseLocation(
+          testSession.id,
+          laterLesson,
+        ),
+        '教一楼',
+      );
+    },
+  );
+
+  test(
+    'course selections are isolated by account, course and teacher',
+    () async {
+      final store = SecureLocationStore();
+      final courses = [
+        testCourse(),
+        testCourse(courseName: '另一门课'),
+        testCourse(teacherName: '另一位教师'),
+      ];
+      for (var i = 0; i < courses.length; i++) {
+        expect(
+          await store.readCourseLocation(testSession.id, courses[i]),
+          isNull,
+        );
+        await store.writeCourseLocation(testSession.id, courses[i], '地点$i');
+      }
+      expect(
+        await store.readCourseLocation('another-user', courses.first),
+        isNull,
+      );
+      await store.writeCourseLocation('another-user', courses.first, '另一账号的地点');
+      for (var i = 0; i < courses.length; i++) {
+        expect(
+          await store.readCourseLocation(testSession.id, courses[i]),
+          '地点$i',
+        );
+      }
+      expect(
+        await store.readCourseLocation('another-user', courses.first),
+        '另一账号的地点',
+      );
+    },
+  );
+
+  test(
+    'changing and clearing a selection preserves other saved data',
+    () async {
+      final store = SecureLocationStore();
+      final otherCourse = testCourse(courseName: '另一门课');
+      await store.write([
+        const SavedLocation(name: '教室', location: testLocation),
+      ]);
+      await store.writeCourseLocation(testSession.id, testCourse(), '教一楼');
+      await store.writeCourseLocation(testSession.id, otherCourse, '教二楼');
+      await store.writeCourseLocation(testSession.id, testCourse(), '教三楼');
+      expect(
+        await store.readCourseLocation(testSession.id, testCourse()),
+        '教三楼',
+      );
+      await store.writeCourseLocation(testSession.id, testCourse(), null);
+      expect(
+        await store.readCourseLocation(testSession.id, testCourse()),
+        isNull,
+      );
+      expect(
+        await store.readCourseLocation(testSession.id, otherCourse),
+        '教二楼',
+      );
+      expect((await store.read()).single.name, '教室');
+    },
+  );
+
+  test('unnamed courses do not share selections between lesson IDs', () async {
+    final store = SecureLocationStore();
+    await store.writeCourseLocation(
+      testSession.id,
+      testCourse(courseName: ''),
+      '教一楼',
+    );
+    expect(
+      await store.readCourseLocation(
+        testSession.id,
+        testCourse(courseName: '', timeTableId: 'other-lesson'),
+      ),
+      isNull,
+    );
+  });
+
+  test(
     'locations survive adapter recreation and clearing login credentials',
     () async {
       final store = SecureLocationStore();
