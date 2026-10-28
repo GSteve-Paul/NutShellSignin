@@ -17,6 +17,7 @@ const testSession = UserSession(
   sessionId: 'test-session-id',
   realName: '测试同学',
 );
+const testLocation = SignLocation(longitude: 110.25, latitude: 30.5);
 
 Course testCourse({String signStatus = '0'}) => Course(
   timeTableId: 'test-timetable-uuid',
@@ -65,7 +66,7 @@ class FakeGateway implements CourseGateway {
   Completer<void>? signGate;
   List<Course> courses = [testCourse()];
   @override
-  DateTime get serverNow => testNow;
+  DateTime get now => testNow;
   @override
   Future<UserSession> login(Credentials credentials) async {
     loginCount++;

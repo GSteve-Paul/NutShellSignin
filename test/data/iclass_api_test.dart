@@ -64,6 +64,10 @@ void main() {
         'result': {'id': 'uid'},
       },
       {
+        'STATUS': '2',
+        'result': {'id': 'uid', 'sessionId': 'sid'},
+      },
+      {
         'result': {'id': 'uid', 'sessionId': 'sid'},
       },
     ]) {
@@ -76,42 +80,106 @@ void main() {
   });
 
   test(
-    'queries Beijing calendar day; sign URL uses UUID and corrected milliseconds',
+    'uses device time for course dates and sign timestamps despite Date headers',
     () async {
-      final localNow = DateTime.utc(2026, 9, 18, 17);
+      final localNow = DateTime.utc(2026, 9, 18, 17, 0, 0, 321);
       final requests = <http.Request>[];
       final api = IclassApi(
         now: () => localNow,
         client: MockClient((request) async {
           requests.add(request);
+          // Deliberately a different Beijing calendar day than the device.
+          const headers = {'date': 'Sat, 19 Sep 2026 17:00:05 GMT'};
+          if (request.url.path.endsWith('/user/login.action')) {
+            return response({
+              'STATUS': '0',
+              'result': {
+                'id': testSession.id,
+                'sessionId': testSession.sessionId,
+              },
+            }, headers: headers);
+          }
           if (request.url.path.contains('get_stu')) {
             expect(request.bodyFields, {
               'id': testSession.id,
               'dateStr': '20260919',
             });
-            return response(
-              {'STATUS': '0', 'result': <Object>[]},
-              headers: {'date': 'Fri, 18 Sep 2026 17:00:05 GMT'},
-            );
+            return response({
+              'STATUS': '0',
+              'result': <Object>[],
+            }, headers: headers);
           }
-          return response({'STATUS': '0'});
+          return response({'STATUS': '0'}, headers: headers);
         }),
       );
-      await api.getCourses(testSession);
-      await api.signIn(testSession, testCourse(), SignLocation.campus);
+      final session = await api.login(testCredentials);
+      await api.getCourses(session);
+      await api.signIn(session, testCourse(), testLocation);
       final request = requests.last;
       expect(request.url.queryParameters['timeTableId'], 'test-timetable-uuid');
       expect(
         request.url.queryParameters['timestamp'],
-        '${localNow.millisecondsSinceEpoch + 4000}',
+        '${localNow.millisecondsSinceEpoch}',
       );
       expect(request.bodyFields, {
         'id': testSession.id,
-        'longitude': '116.63176727294922',
-        'latitude': '40.316001892089844',
+        'longitude': '110.25',
+        'latitude': '30.5',
       });
       expect(request.headers['sessionId'], testSession.sessionId);
       expect(request.bodyFields.containsKey('timeTableId'), isFalse);
+      await api.getCourses(session);
+      expect(api.now, localNow);
+    },
+  );
+
+  test('empty course responses return an empty list', () async {
+    for (final payload in <Map<String, Object?>>[
+      {'STATUS': '0', 'result': <Object>[]},
+      {'STATUS': 0, 'result': <Object>[]},
+      {'STATUS': '0', 'result': null},
+      {'STATUS': 0, 'result': null},
+      {'STATUS': '2'},
+      {'STATUS': 2},
+      {'STATUS': '2', 'result': null},
+      {'STATUS': 2, 'result': null},
+      {'STATUS': '2', 'result': <Object>[]},
+      {'STATUS': 2, 'result': <Object>[]},
+    ]) {
+      final api = IclassApi(client: MockClient((_) async => response(payload)));
+      expect(await api.getCourses(testSession), isEmpty, reason: '$payload');
+    }
+  });
+
+  test(
+    'course errors and contradictory results are not treated as no courses',
+    () async {
+      for (final payload in <Map<String, Object?>>[
+        {'STATUS': '0'},
+        {'result': <Object>[]},
+        {'STATUS': '1', 'result': <Object>[]},
+        {'STATUS': '401', 'result': null},
+        {'STATUS': '4001', 'result': null},
+        {'STATUS': 'unknown', 'result': <Object>[]},
+        {'STATUS': '0', 'result': <String, Object>{}},
+        {'STATUS': '2', 'result': <String, Object>{}},
+        {'STATUS': '2', 'result': ''},
+        {
+          'STATUS': '2',
+          'result': [
+            {'uuid': 'unexpected-course'},
+          ],
+        },
+      ]) {
+        final api = IclassApi(
+          client: MockClient((_) async => response(payload)),
+        );
+        await expectLater(
+          api.getCourses(testSession),
+          throwsA(isA<AppException>()),
+          reason: '$payload',
+        );
+      }
     },
   );
 
@@ -120,7 +188,7 @@ void main() {
       client: MockClient((_) async => response({'STATUS': '2'})),
     );
     await expectLater(
-      api.signIn(testSession, testCourse(), SignLocation.campus),
+      api.signIn(testSession, testCourse(), testLocation),
       throwsA(isA<AppException>()),
     );
   });
@@ -173,7 +241,7 @@ void main() {
       }),
     );
     await expectLater(
-      api.signIn(testSession, testCourse(), SignLocation.campus),
+      api.signIn(testSession, testCourse(), testLocation),
       throwsA(isA<AppException>()),
     );
     expect(calls, 1);

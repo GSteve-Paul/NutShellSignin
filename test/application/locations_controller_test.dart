@@ -14,12 +14,12 @@ void main() {
       addTearDown(first.dispose);
       addTearDown(second.dispose);
       await first.load();
-      expect(await first.save(' 教一楼 ', SignLocation.campus), isTrue);
+      expect(await first.save(' 教一楼 ', testLocation), isTrue);
       await second.load();
       expect(second.locations.single.name, '教一楼');
       expect(
         second.locations.single.location.longitude,
-        SignLocation.campus.longitude,
+        testLocation.longitude,
       );
       expect(
         await second.save(
@@ -45,7 +45,7 @@ void main() {
       final controller = LocationsController(store: store);
       addTearDown(controller.dispose);
       await controller.load();
-      await controller.save('教室', SignLocation.campus);
+      await controller.save('教室', testLocation);
       expect(
         await controller.save(
           '教室',
@@ -60,12 +60,9 @@ void main() {
         ),
         isFalse,
       );
-      expect(await controller.save('', SignLocation.campus), isFalse);
+      expect(await controller.save('', testLocation), isFalse);
       expect(store.writes, 1);
-      expect(
-        store.saved.single.location.longitude,
-        SignLocation.campus.longitude,
-      );
+      expect(store.saved.single.location.longitude, testLocation.longitude);
     },
   );
 
@@ -76,9 +73,9 @@ void main() {
       final controller = LocationsController(store: store);
       addTearDown(controller.dispose);
       await controller.load();
-      await controller.save('教室', SignLocation.campus);
+      await controller.save('教室', testLocation);
       store.failWrite = true;
-      expect(await controller.save('新地点', SignLocation.campus), isFalse);
+      expect(await controller.save('新地点', testLocation), isFalse);
       expect(await controller.delete('教室'), isFalse);
       expect(controller.locations.single.name, '教室');
       expect(store.saved.single.name, '教室');
@@ -93,11 +90,11 @@ void main() {
       final controller = LocationsController(store: store);
       addTearDown(controller.dispose);
       await controller.load();
-      expect(await controller.save('教室', SignLocation.campus), isFalse);
+      expect(await controller.save('教室', testLocation), isFalse);
       expect(store.writes, 0);
       store.failRead = false;
       await controller.load();
-      expect(await controller.save('教室', SignLocation.campus), isTrue);
+      expect(await controller.save('教室', testLocation), isTrue);
     },
   );
 }

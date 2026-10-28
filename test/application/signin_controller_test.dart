@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nutshell_signin/application/signin_controller.dart';
-import 'package:nutshell_signin/domain/models.dart';
 
 import '../fakes.dart';
 
@@ -91,8 +90,8 @@ void main() {
     () async {
       await login();
       gateway.signGate = Completer<void>();
-      final request = controller.signIn(testCourse(), SignLocation.campus);
-      await controller.signIn(testCourse(), SignLocation.campus);
+      final request = controller.signIn(testCourse(), testLocation);
+      await controller.signIn(testCourse(), testLocation);
       expect(gateway.signCount, 1);
       gateway.signGate!.complete();
       await request;
@@ -106,7 +105,7 @@ void main() {
     () async {
       gateway.confirmSign = false;
       await login();
-      await controller.signIn(testCourse(), SignLocation.campus);
+      await controller.signIn(testCourse(), testLocation);
       expect(controller.notice, contains('尚未确认'));
       expect(controller.notice, isNot(contains('签到成功')));
     },
@@ -115,7 +114,7 @@ void main() {
   test('sign failure retains course state and does not retry', () async {
     gateway.failSign = true;
     await login();
-    await controller.signIn(testCourse(), SignLocation.campus);
+    await controller.signIn(testCourse(), testLocation);
     expect(gateway.signCount, 1);
     expect(controller.courses.single.isSigned, isFalse);
     expect(controller.error, contains('超时'));
@@ -123,7 +122,7 @@ void main() {
 
   test('signed courses cannot be submitted again', () async {
     await login();
-    await controller.signIn(testCourse(signStatus: '1'), SignLocation.campus);
+    await controller.signIn(testCourse(signStatus: '1'), testLocation);
     expect(gateway.signCount, 0);
   });
 

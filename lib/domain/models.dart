@@ -18,11 +18,6 @@ class UserSession {
 
 class SignLocation {
   const SignLocation({required this.longitude, required this.latitude});
-  // Compatibility defaults from UCASCoureLogin. They are not a GPS reading.
-  static const campus = SignLocation(
-    longitude: 116.63176727294922,
-    latitude: 40.316001892089844,
-  );
   final double longitude;
   final double latitude;
   bool get isValid =>

@@ -55,7 +55,7 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final state = widget.controller;
     final theme = Theme.of(context);
-    final date = beijingWallTime(state.updatedAt ?? state.serverNow);
+    final date = beijingWallTime(state.updatedAt ?? state.now);
     final signed = state.courses.where((course) => course.isSigned).length;
     return Scaffold(
       appBar: AppBar(
@@ -183,7 +183,7 @@ class _CoursesPageState extends State<CoursesPage> with WidgetsBindingObserver {
                   ...state.courses.map(
                     (course) => _CourseCard(
                       course: course,
-                      now: state.serverNow,
+                      now: state.now,
                       busy: state.busy,
                       signing: state.signingTimeTableId == course.timeTableId,
                       onSign: () => _sign(course),

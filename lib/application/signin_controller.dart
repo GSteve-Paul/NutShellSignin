@@ -47,7 +47,7 @@ class SigninController extends ChangeNotifier {
   String? get notice => _notice;
   DateTime? get updatedAt => _updatedAt;
 
-  DateTime get serverNow => _gateway.serverNow;
+  DateTime get now => _gateway.now;
   bool get busy =>
       _initializing ||
       _loggingIn ||
@@ -148,7 +148,7 @@ class SigninController extends ChangeNotifier {
     _emit();
     try {
       _courses = List.unmodifiable(await _gateway.getCourses(current));
-      _updatedAt = serverNow;
+      _updatedAt = now;
       return true;
     } catch (exception) {
       await _handleError(exception);
@@ -163,7 +163,7 @@ class SigninController extends ChangeNotifier {
     if (busy || _session == null) return;
     _error = null;
     _notice = null;
-    final disabledReason = course.signDisabledReason(serverNow);
+    final disabledReason = course.signDisabledReason(now);
     if (disabledReason != null) {
       _error = '无法签到：$disabledReason';
       _emit();

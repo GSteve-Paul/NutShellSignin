@@ -46,6 +46,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
+    for (final key in ['longitude', 'latitude']) {
+      expect(
+        tester.widget<TextFormField>(find.byKey(Key(key))).controller!.text,
+        isEmpty,
+      );
+    }
     await tester.tap(find.byKey(const Key('saved-location')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('教一楼 107').last);
@@ -90,9 +96,17 @@ void main() {
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
     expect(find.text('重新加载地点'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('longitude')),
+      testLocation.longitude.toString(),
+    );
+    await tester.enterText(
+      find.byKey(const Key('latitude')),
+      testLocation.latitude.toString(),
+    );
     await tester.tap(find.text('提交签到'));
     await tester.pumpAndSettle();
-    expect(submitted?.longitude, SignLocation.campus.longitude);
+    expect(submitted?.longitude, testLocation.longitude);
     expect(store.writes, 0);
   });
 }

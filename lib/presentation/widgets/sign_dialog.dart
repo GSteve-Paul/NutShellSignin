@@ -25,12 +25,8 @@ class _SignDialog extends StatefulWidget {
 
 class _SignDialogState extends State<_SignDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _longitude = TextEditingController(
-    text: SignLocation.campus.longitude.toString(),
-  );
-  final _latitude = TextEditingController(
-    text: SignLocation.campus.latitude.toString(),
-  );
+  final _longitude = TextEditingController();
+  final _latitude = TextEditingController();
   final _name = TextEditingController();
   late final LocationsController _locations;
   String? _selectedName;
@@ -159,7 +155,7 @@ class _SignDialogState extends State<_SignDialog> {
                     '${widget.course.teacherName} · ${widget.course.classroomName}',
                   ),
                   const SizedBox(height: 16),
-                  const Text('选择已保存地点，或手动填写。初始值为预设校区坐标，并非设备定位。'),
+                  const Text('请选择已保存地点，或手动填写签到经纬度。'),
                   const SizedBox(height: 16),
                   if (_locations.busy) const LinearProgressIndicator(),
                   if (_locations.error != null) ...[

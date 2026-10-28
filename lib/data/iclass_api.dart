@@ -9,7 +9,7 @@ import '../core/beijing_time.dart';
 import '../domain/models.dart';
 
 abstract interface class CourseGateway {
-  DateTime get serverNow;
+  DateTime get now;
   Future<UserSession> login(Credentials credentials);
   Future<List<Course>> getCourses(UserSession session);
   Future<void> signIn(
@@ -29,7 +29,6 @@ class IclassApi implements CourseGateway {
   final http.Client _client;
   final DateTime Function() _now;
   final Duration timeout;
-  Duration _serverOffset = Duration.zero;
 
   static const _host = 'iclass.ucas.edu.cn:8181';
   static const _bootstrapSession = String.fromEnvironment(
@@ -40,7 +39,7 @@ class IclassApi implements CourseGateway {
       r'http://iclass.ucas.edu.cn:88/ve/webservices/mobileCheck.shtml?method=mobileLogin&username=${0}&password=${1}&lx=${2}';
 
   @override
-  DateTime get serverNow => _now().add(_serverOffset);
+  DateTime get now => _now();
 
   @override
   Future<UserSession> login(Credentials credentials) async {
@@ -77,10 +76,19 @@ class IclassApi implements CourseGateway {
     final json = await _post(
       '/app/course/get_stu_course_sched.action',
       sessionId: session.sessionId,
-      form: {'id': session.id, 'dateStr': apiDate(serverNow)},
+      form: {'id': session.id, 'dateStr': apiDate(now)},
     );
-    _requireSuccess(json, '获取课程失败，请尝试刷新或重新登录');
     final result = json['result'];
+    // The legacy course protocol uses STATUS=2 for no data. Keep this exception
+    // local to course queries and reject responses that also contain records.
+    // Reference: geotle77/UCASCoureLogin, server.go, handleGetCourses.
+    if (json['STATUS']?.toString() == '2' &&
+        (result == null || (result is List && result.isEmpty))) {
+      return const [];
+    }
+    _requireSuccess(json, '获取课程失败，请尝试刷新或重新登录');
+    // An explicit null is an empty result; a missing success payload is invalid.
+    if (json.containsKey('result') && result == null) return const [];
     if (result is! List ||
         result.any((item) => item is! Map<String, dynamic>)) {
       throw const AppException('课表响应格式异常');
@@ -111,10 +119,7 @@ class IclassApi implements CourseGateway {
       sessionId: session.sessionId,
       query: {
         'timeTableId': course.timeTableId,
-        'timestamp': serverNow
-            .subtract(const Duration(seconds: 1))
-            .millisecondsSinceEpoch
-            .toString(),
+        'timestamp': now.millisecondsSinceEpoch.toString(),
       },
       form: {
         'id': session.id,
@@ -146,13 +151,11 @@ class IclassApi implements CourseGateway {
             '${path.endsWith("stu_scan_sign.action") ? 57 : 56}/page-frame.html',
       })
       ..bodyFields = form;
-    final started = _now();
     try {
       final response = await (() async {
         final stream = await _client.send(request);
         return http.Response.fromStream(stream);
       })().timeout(timeout);
-      final received = _now();
       if (response.statusCode == 401 || response.statusCode == 403) {
         throw const AppException('登录已失效，请重新登录', sessionExpired: true);
       }
@@ -162,19 +165,6 @@ class IclassApi implements CourseGateway {
       final json = jsonDecode(utf8.decode(response.bodyBytes));
       if (json is! Map<String, dynamic>) {
         throw const FormatException();
-      }
-      final dateHeader = response.headers['date'];
-      if (dateHeader != null) {
-        try {
-          final midpoint = started.add(
-            Duration(
-              microseconds: received.difference(started).inMicroseconds ~/ 2,
-            ),
-          );
-          _serverOffset = HttpDate.parse(dateHeader).difference(midpoint);
-        } on FormatException {
-          // Keep the last usable clock offset if Date is absent or invalid.
-        }
       }
       return json;
     } on TimeoutException {
@@ -189,8 +179,8 @@ class IclassApi implements CourseGateway {
   }
 
   void _requireSuccess(Map<String, dynamic> json, String message) {
-    // Only STATUS=0 is established by the upstream contract. HTTP 200 alone
-    // is not evidence of login or attendance success. Never echo raw payloads.
+    // Login and attendance still require STATUS=0. Course-only no-data responses
+    // are handled in getCourses before this guard. Never echo raw payloads.
     if (json['STATUS']?.toString() != '0') throw AppException(message);
   }
 }

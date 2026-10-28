@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nutshell_signin/app.dart';
 import 'package:nutshell_signin/application/signin_controller.dart';
-import 'package:nutshell_signin/domain/models.dart';
 import 'package:nutshell_signin/domain/saved_location.dart';
 import 'package:nutshell_signin/presentation/locations_page.dart';
 
@@ -96,9 +95,7 @@ void main() {
     'invalid input and write failure keep editor open and preserve data',
     (tester) async {
       final store = FakeLocationStore()
-        ..saved = [
-          const SavedLocation(name: '旧地点', location: SignLocation.campus),
-        ];
+        ..saved = [const SavedLocation(name: '旧地点', location: testLocation)];
       await tester.pumpWidget(MaterialApp(home: LocationsPage(store: store)));
       await tester.pumpAndSettle();
       await tester.tap(find.text('新增地点'));
