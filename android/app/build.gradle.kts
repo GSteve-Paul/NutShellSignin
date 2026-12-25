@@ -27,9 +27,10 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Official APKs are signed separately after the Flutter build.
+            if (System.getenv("NUTSHELL_UNSIGNED_APK") != "true") {
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 }

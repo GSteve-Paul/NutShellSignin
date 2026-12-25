@@ -12,7 +12,25 @@ jobs:
   validate-master-tag:
     name: Verify tag is on master
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.name }}
+      code: ${{ steps.version.outputs.code }}
     steps:
+      - name: Validate release version
+        id: version
+        shell: bash
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
+            echo "Expected vMAJOR.MINOR.PATCH with minor and patch below 1000" >&2
+            exit 1
+          fi
+          code=$((BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3]))
+          if (( code <= 1 || code > 2100000000 )); then
+            echo "Android version code must exceed legacy code 1 and be at most 2100000000" >&2
+            exit 1
+          fi
+          echo "name=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -37,7 +55,7 @@ jobs:
       - run: flutter test --coverage
 
   build:
-    needs: checks
+    needs: [validate-master-tag, checks]
     strategy:
       fail-fast: false
       matrix:
@@ -53,7 +71,7 @@ jobs:
             command: flutter build macos --release
           - platform: android
             os: ubuntu-latest
-            command: flutter build apk --release
+            command: flutter build apk --release --build-number=${{ needs.validate-master-tag.outputs.code }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -71,7 +89,10 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: ${{ matrix.command }}
+      - name: Build tagged version
+        env:
+          NUTSHELL_UNSIGNED_APK: 'true'
+        run: ${{ matrix.command }} --build-name=${{ needs.validate-master-tag.outputs.version }}
       - name: Package Linux build
         if: matrix.platform == 'linux'
         run: tar -C build/linux/x64/release/bundle -czf "NutShellSignin-linux-x64-${GITHUB_REF_NAME}.tar.gz" .
@@ -89,9 +110,16 @@ jobs:
             exit 1
           fi
           ditto -c -k --sequesterRsrc --keepParent "$app_path" "NutShellSignin-macos-${GITHUB_REF_NAME}.zip"
-      - name: Name Android APK
+      - name: Sign and verify Android APK
         if: matrix.platform == 'android'
-        run: cp build/app/outputs/flutter-apk/app-release.apk "NutShellSignin-android-${GITHUB_REF_NAME}.apk"
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VERSION_CODE: ${{ needs.validate-master-tag.outputs.code }}
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          export PATH="${tools%/*}:$PATH"
+          bash .github/scripts/sign-apk.sh
       - uses: actions/upload-artifact@v4
         with:
           name: nutshell-release-${{ matrix.platform }}
@@ -121,7 +149,7 @@ jobs:
           notes=$(cat <<'EOF'
           ### Packaging notes
 
-          - The Android APK currently uses the Flutter template's development signing key; it is intended for testing, not app-store distribution.
+          - Android 首次从 v0.1.4 或更早版本升级时，请先记录自定义地点，再卸载旧版。使用固定签名的后续版本可直接覆盖安装。
           - No iOS package is attached because this repository does not yet configure Apple signing.
           - Desktop archives are CI build outputs; check the platform runtime requirements in the README.
           EOF
