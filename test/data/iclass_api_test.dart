@@ -80,7 +80,7 @@ void main() {
   });
 
   test(
-    'uses device time for course dates and sign timestamps despite Date headers',
+    'uses server time for Beijing course dates and subtracts one second for sign-in',
     () async {
       final localNow = DateTime.utc(2026, 9, 18, 17, 0, 0, 321);
       final requests = <http.Request>[];
@@ -102,7 +102,7 @@ void main() {
           if (request.url.path.contains('get_stu')) {
             expect(request.bodyFields, {
               'id': testSession.id,
-              'dateStr': '20260919',
+              'dateStr': '20260920',
             });
             return response({
               'STATUS': '0',
@@ -119,7 +119,7 @@ void main() {
       expect(request.url.queryParameters['timeTableId'], 'test-timetable-uuid');
       expect(
         request.url.queryParameters['timestamp'],
-        '${localNow.millisecondsSinceEpoch}',
+        '${DateTime.utc(2026, 9, 19, 17, 0, 4).millisecondsSinceEpoch}',
       );
       expect(request.bodyFields, {
         'id': testSession.id,
@@ -129,7 +129,7 @@ void main() {
       expect(request.headers['sessionId'], testSession.sessionId);
       expect(request.bodyFields.containsKey('timeTableId'), isFalse);
       await api.getCourses(session);
-      expect(api.now, localNow);
+      expect(api.now, DateTime.utc(2026, 9, 19, 17, 0, 5));
     },
   );
 
@@ -183,14 +183,52 @@ void main() {
     },
   );
 
-  test('unknown sign STATUS never means success', () async {
-    final api = IclassApi(
-      client: MockClient((_) async => response({'STATUS': '2'})),
-    );
-    await expectLater(
-      api.signIn(testSession, testCourse(), testLocation),
-      throwsA(isA<AppException>()),
-    );
+  test(
+    'keeps midpoint correction across missing or invalid Date headers',
+    () async {
+      var clock = DateTime.utc(2026, 9, 18, 17);
+      final dates = ['Fri, 18 Sep 2026 17:00:05 GMT', null, 'invalid'];
+      final api = IclassApi(
+        now: () => clock,
+        client: MockClient((_) async {
+          clock = clock.add(const Duration(milliseconds: 200));
+          final date = dates.removeAt(0);
+          return response({
+            'STATUS': '2',
+          }, headers: date == null ? null : {'date': date});
+        }),
+      );
+      expect(api.now, clock);
+      while (dates.isNotEmpty) {
+        await api.getCourses(testSession);
+        expect(api.now, clock.add(const Duration(milliseconds: 4900)));
+      }
+    },
+  );
+
+  test('sign failures show only the returned status code', () async {
+    for (final (status, code) in [
+      ('2', '2'),
+      (-1, '-1'),
+      (null, '未知'),
+      ({'detail': 'private'}, '未知'),
+    ]) {
+      final api = IclassApi(
+        client: MockClient(
+          (_) async => response({'STATUS': status, 'result': 'private'}),
+        ),
+      );
+      await expectLater(
+        api.signIn(testSession, testCourse(), testLocation),
+        throwsA(
+          isA<AppException>().having(
+            (error) => error.message,
+            'message',
+            '签到未成功（STATUS=$code），请刷新课表确认状态',
+          ),
+        ),
+      );
+    }
   });
 
   test('malformed payloads and HTTP errors are sanitized', () async {

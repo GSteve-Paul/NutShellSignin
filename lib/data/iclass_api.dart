@@ -29,6 +29,7 @@ class IclassApi implements CourseGateway {
   final http.Client _client;
   final DateTime Function() _now;
   final Duration timeout;
+  Duration _serverOffset = Duration.zero;
 
   static const _host = 'iclass.ucas.edu.cn:8181';
   static const _bootstrapSession = String.fromEnvironment(
@@ -39,7 +40,7 @@ class IclassApi implements CourseGateway {
       r'http://iclass.ucas.edu.cn:88/ve/webservices/mobileCheck.shtml?method=mobileLogin&username=${0}&password=${1}&lx=${2}';
 
   @override
-  DateTime get now => _now();
+  DateTime get now => _now().add(_serverOffset);
 
   @override
   Future<UserSession> login(Credentials credentials) async {
@@ -119,7 +120,10 @@ class IclassApi implements CourseGateway {
       sessionId: session.sessionId,
       query: {
         'timeTableId': course.timeTableId,
-        'timestamp': now.millisecondsSinceEpoch.toString(),
+        'timestamp': now
+            .subtract(const Duration(seconds: 1))
+            .millisecondsSinceEpoch
+            .toString(),
       },
       form: {
         'id': session.id,
@@ -127,7 +131,15 @@ class IclassApi implements CourseGateway {
         'latitude': location.latitude.toString(),
       },
     );
-    _requireSuccess(json, '签到未成功，请刷新课表确认状态');
+    final status = json['STATUS']?.toString();
+    if (status != '0') {
+      // Only expose short status codes, never arbitrary response content.
+      final code =
+          status != null && RegExp(r'^[A-Za-z0-9_-]{1,24}$').hasMatch(status)
+          ? status
+          : '未知';
+      throw AppException('签到未成功（STATUS=$code），请刷新课表确认状态');
+    }
   }
 
   Future<Map<String, dynamic>> _post(
@@ -151,11 +163,13 @@ class IclassApi implements CourseGateway {
             '${path.endsWith("stu_scan_sign.action") ? 57 : 56}/page-frame.html',
       })
       ..bodyFields = form;
+    final started = _now();
     try {
       final response = await (() async {
         final stream = await _client.send(request);
         return http.Response.fromStream(stream);
       })().timeout(timeout);
+      final received = _now();
       if (response.statusCode == 401 || response.statusCode == 403) {
         throw const AppException('登录已失效，请重新登录', sessionExpired: true);
       }
@@ -165,6 +179,19 @@ class IclassApi implements CourseGateway {
       final json = jsonDecode(utf8.decode(response.bodyBytes));
       if (json is! Map<String, dynamic>) {
         throw const FormatException();
+      }
+      final dateHeader = response.headers['date'];
+      if (dateHeader != null) {
+        try {
+          final midpoint = started.add(
+            Duration(
+              microseconds: received.difference(started).inMicroseconds ~/ 2,
+            ),
+          );
+          _serverOffset = HttpDate.parse(dateHeader).difference(midpoint);
+        } on HttpException {
+          // Keep the last usable clock offset if Date is absent or invalid.
+        }
       }
       return json;
     } on TimeoutException {
@@ -179,8 +206,7 @@ class IclassApi implements CourseGateway {
   }
 
   void _requireSuccess(Map<String, dynamic> json, String message) {
-    // Login and attendance still require STATUS=0. Course-only no-data responses
-    // are handled in getCourses before this guard. Never echo raw payloads.
+    // Course-only no-data responses are handled in getCourses before this guard.
     if (json['STATUS']?.toString() != '0') throw AppException(message);
   }
 }
