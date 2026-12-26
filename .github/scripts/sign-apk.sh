@@ -17,7 +17,10 @@ unset ANDROID_KEYSTORE_PASSWORD
 
 expected=051e991f1ac26196412432e04fcdad9c0bb89fa0c0cf3a057ece6a1dcfa993f3
 certs=$(apksigner verify --print-certs "$apk")
-if [[ $(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' <<< "$certs") != "$expected" ]]; then
+# Build Tools 37 reports the same signer per scheme (V2, V3, ...).
+# Require exactly one distinct certificate fingerprint across all schemes.
+digests=$(awk '/ certificate SHA-256 digest:/ {print $NF}' <<< "$certs" | sort -u)
+if [[ "$digests" != "$expected" ]]; then
   echo "Unexpected Android signing certificate" >&2
   exit 1
 fi
